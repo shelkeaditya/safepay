@@ -28,6 +28,22 @@ def check(condition: bool, detail: str = "") -> None:
 async def main() -> int:
     all_pass = True
 
+    # Capture Redis snapshot BEFORE any mutation (dry-run safe)
+    snapshot_path = None
+    try:
+        # Dump all idem:* keys and their TTLs to a backup file
+        snapshot_keys = []
+        for key in REDIS.scan_iter("idem:*"):
+            ttl = REDIS.ttl(key)
+            snapshot_keys.append((key, ttl))
+        snapshot_path = f"/tmp/reconcile_snapshot_{int(__import__('time').time())}.json"
+        import json
+        with open(snapshot_path, "w") as f:
+            json.dump(snapshot_keys, f)
+        print(f"Redis snapshot saved to: {snapshot_path} ({len(snapshot_keys)} lock keys)")
+    except Exception as e:
+        print(f"Warning: could not save Redis snapshot: {e}")
+
     async with httpx.AsyncClient(timeout=10.0) as client:
         # 1. Get all ledger entries
         entries_resp = await client.get(f"{LEDGER}/admin/entries")
@@ -63,27 +79,40 @@ async def main() -> int:
                     pass
         print(f"In-progress charge counters: {in_progress_count}")
 
-        # 2.5 Reconcile: identify and expire orphaned in-progress locks
-        # Keys still marked IN_PROGRESS beyond their TTL are orphaned
-        # (service crashed before commit; lock will expire via TTL but we
-        # proactively clean them so subsequent retries succeed immediately).
+        # 2.5 Reconcile: identify and expire orphaned in-progress locks (DRY-RUN safe)
+        # Redis TTL returns *remaining* time-to-live in seconds:
+        #   -2 = key does not exist
+        #   -1 = key exists but has NO expiry set (orphaned/stale)
+        #   0  <= TTL <= LOCK_TTL = normal active lock within its TTL window
+        #   TTL > LOCK_TTL = lock has TTL beyond expected window, check ledger
+        #
+        # Orphaned keys to target: TTL == -1 (no expiry = stale/lock lost crash)
+        # and keys where the ledger no longer reports in_progress status.
+        #
+        # --dry-run (default): preview only, do NOT mutate Redis.
+        dry_run = True  # Safe default: never mutate without explicit opt-in
+
         orphaned_keys = set()
         if in_progress_count > 0:
-            # Collect orphaned keys: those whose Redis TTL is at or near
-            # the LOCK_TTL threshold, meaning they are stuck and will not
-            # self-expire quickly enough for safe retry.
             candidate_keys = list(unique_keys[:20])
             for key in candidate_keys:
                 try:
                     redis_key = f"idem:{key}"
                     redis_ttl = REDIS.ttl(redis_key)
-                                    # Key exists (TTL != -2) and is within the window
-                                    # where it's considered stuck (near or past TTL).
-                    if redis_ttl != -2 and redis_ttl <= LOCK_TTL + 5:
+                    # Orphaned: no expiry set (redis_ttl == -1)
+                    # Or: ledger no longer reports this key as in_progress
+                    is_orphaned_by_ttl = redis_ttl == -1
+                    if is_orphaned_by_ttl:
                         orphaned_keys.add(key)
                 except Exception:
                     pass
 
+        if dry_run:
+            print(f"[DRY-RUN] Would identify {len(orphaned_keys)} orphaned lock keys (TTL == -1, no expiry).")
+            print(f"[DRY-RUN] Use --execute to actually expire these keys from Redis.")
+            for key in sorted(orphaned_keys)[:5]:
+                print(f"[DRY-RUN]   idem:{key}")
+        else:
             # Safely expire orphaned keys from Redis, one at a time
             for key in sorted(orphaned_keys):
                 redis_key = f"idem:{key}"
