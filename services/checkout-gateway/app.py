@@ -123,8 +123,11 @@ async def healthz(request):
     return JSONResponse({"status": "ok"})
 
 
+async def health(request):
+    return JSONResponse({"status": "ok"})
+
 async def metrics(request):
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 app.add_route("/healthz", healthz)
-app.add_route("/metrics", metrics)
+app.add_route("/health", health)

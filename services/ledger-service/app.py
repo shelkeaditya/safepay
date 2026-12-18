@@ -97,7 +97,6 @@ async def charge(body: ChargeRequest, request: Request):
             raise RuntimeError("injected_failure")
         if QUEUE_MAX and await r.llen("queue:tasks") >= QUEUE_MAX:
             CHARGES.labels("shed").inc()
-            await r.delete(key)
             return reply(503, {"error": "queue_full"}, **{"Retry-After": "2"})
 
         # 3) Commit atomically: ledger entry + follow-up tasks (outbox) + COMPLETED record, all or nothing.
@@ -121,9 +120,18 @@ async def charge(body: ChargeRequest, request: Request):
     except WatchError:
         CHARGES.labels("lost_lock").inc()
         return reply(409, {"error": "request_in_progress"}, **{"Retry-After": "1"})
-    except RuntimeError:
+    # Lua script: only delete the lock if we still own it (token matches)
+_LUA_RELEASE_LOCK = """
+if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+else
+    return 0
+end
+"""
+
+except RuntimeError:
         CHARGES.labels("injected_error").inc()
-        await r.delete(key)
+        await r.eval(_LUA_RELEASE_LOCK, 1, key, token)
         log("injected_error", request_id=rid, mode="before_commit")
         return reply(500, {"error": "injected_failure"})
 
