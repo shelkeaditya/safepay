@@ -1,0 +1,63 @@
+# safepay Phase 1. Fault flags can be set at boot:  SIMULATE_DELAY_MS=2000 docker compose up
+# or at runtime:  curl -XPOST localhost:8001/admin/faults -d '{"error_rate":0.3}' -H 'content-type: application/json'
+x-hc: &hc {interval: 5s, timeout: 2s, retries: 5, start_period: 5s}
+
+services:
+  redis:
+    image: redis:7-alpine           # BLMOVE needs >= 6.2
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], <<: *hc}
+    networks: [safepay_default]
+
+  ledger-service:
+    build: ./services/ledger-service
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      SIMULATE_DELAY_MS: ${SIMULATE_DELAY_MS:-0}
+      SIMULATE_ERROR_RATE: ${SIMULATE_ERROR_RATE:-0}
+      SIMULATE_ERROR_MODE: ${SIMULATE_ERROR_MODE:-before_commit}   # before_commit | after_commit (lost ack)
+      IDEMPOTENCY_LOCK_TTL_S: ${IDEMPOTENCY_LOCK_TTL_S:-30}
+      QUEUE_MAX_DEPTH: ${QUEUE_MAX_DEPTH:-1000}
+    ports: ["8001:8001"]
+    cpus: "0.5"
+    mem_limit: 256m
+    depends_on: {redis: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/healthz')"], <<: *hc}
+    networks: [safepay_default]
+
+  worker-queue:
+    build: ./services/worker-queue
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      TASK_DURATION_MS: ${TASK_DURATION_MS:-200}
+    ports: ["8002:8002"]
+    cpus: "0.25"
+    mem_limit: 128m
+    depends_on: {redis: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8002/healthz')"], <<: *hc}
+    networks: [safepay_default]
+
+  checkout-gateway:
+    build: ./services/checkout-gateway
+    environment:
+      LEDGER_URL: http://ledger-service:8001
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-800}
+      CHECKOUT_DEADLINE_MS: ${CHECKOUT_DEADLINE_MS:-2500}
+      MAX_RETRIES: ${MAX_RETRIES:-2}
+      RETRY_BACKOFF: ${RETRY_BACKOFF:-jitter}                       # jitter | none (naive)
+    ports: ["8000:8000"]
+    cpus: "0.5"
+    mem_limit: 256m
+    depends_on: {ledger-service: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"], <<: *hc}
+    networks: [safepay_default]
+
+networks:
+  safepay_default:
+    name: safepay_default
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

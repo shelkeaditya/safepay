@@ -1,0 +1,38 @@
+groups:
+  - name: safepay
+    rules:
+      - alert: High5xxErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[1m])) / sum(rate(http_requests_total[1m])) > 0.10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.job }}"
+          description: "More than 10% of requests are returning 5xx errors over the last 1m."
+
+      - alert: ElevatedLatency
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[1m])) by (le, route)) > 1.0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated p95 latency on {{ $labels.route }}"
+          description: "p95 latency for {{ $labels.route }} is above 1s over the last 2m."
+
+      - alert: QueueDepthSaturation
+        expr: worker_queue_depth > 800
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker queue depth approaching saturation"
+          description: "Worker queue depth is {{ $value }}, approaching the QUEUE_MAX_DEPTH threshold."
+
+      - alert: LedgerInjectedErrors
+        expr: increase(ledger_charge_outcomes_total{outcome="injected_error"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "Ledger injected errors detected"
+          description: "Fault injection is active on ledger-service; {{ $value }} injected errors in the last 5m."

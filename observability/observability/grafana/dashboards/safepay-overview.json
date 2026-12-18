@@ -1,0 +1,83 @@
+{
+  "id": null,
+  "title": "SafePay SRE Lab Overview",
+  "tags": ["safepay", "phase2"],
+  "timezone": "browser",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Gateway Request Rate",
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{route=\"/checkout\"}[1m]))",
+          "legendFormat": "checkout req/s",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Gateway 5xx Rate",
+      "gridPos": {"x": 4, "y": 0, "w": 4, "h": 4},
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{route=\"/checkout\",status=~\"5..\"}[1m]))",
+          "legendFormat": "5xx req/s",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Ledger Charge Outcomes",
+      "gridPos": {"x": 0, "y": 4, "w": 8, "h": 5},
+      "targets": [
+        {
+          "expr": "sum(rate(ledger_charge_outcomes_total[1m])) by (outcome)",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Worker Queue Depth",
+      "gridPos": {"x": 8, "y": 4, "w": 8, "h": 5},
+      "targets": [
+        {
+          "expr": "worker_queue_depth",
+          "legendFormat": "queue depth",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Gateway Latency p95",
+      "gridPos": {"x": 0, "y": 9, "w": 8, "h": 5},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route=\"/checkout\"}[1m])) by (le))",
+          "legendFormat": "p95 checkout",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Gateway Upstream Attempts",
+      "gridPos": {"x": 8, "y": 9, "w": 8, "h": 5},
+      "targets": [
+        {
+          "expr": "sum(rate(gateway_upstream_attempts_total[1m])) by (outcome)",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}
