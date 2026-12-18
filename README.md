@@ -125,3 +125,4 @@ python3 scripts/release_gate.py       # exit 0 (healthy) or 1 (SLO/burn breach)
 # Fault matrix drills
 python3 scripts/fault_matrix.py       # 7 checks: idempotency, concurrency, delays, faults
 ```
+ 
