@@ -8,6 +8,7 @@ exits 0 (healthy) or 1 (SLO/burn breach).
 Run it while healthy (expect exit 0).
 """
 import sys
+import asyncio
 import httpx
 
 
