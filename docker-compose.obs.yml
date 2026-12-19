@@ -9,6 +9,7 @@ services:
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/alerts.yml:/etc/prometheus/rules/alerts.yml:ro
+      - ./observability/slo-rules.yml:/etc/prometheus/rules/slo-rules.yml:ro
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus

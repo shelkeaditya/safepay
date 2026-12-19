@@ -1,0 +1,192 @@
+# SLO recording rules and multi-window multi-burn-rate alerts for POST /checkout.
+#
+# SLIs (gateway, route="/checkout", 28-day target window):
+#   Availability  = requests not 5xx, excluding 4xx   /   requests excluding 4xx   (target 99.5%)
+#   Latency       = requests < 0.5 s (le="0.5" bucket) / all requests              (target 95%)
+#
+# Burn rate = observed_bad_rate / allowed_bad_rate
+#   availability allowed bad rate = 1 - 0.995 = 0.005
+#   latency allowed bad rate      = 1 - 0.95  = 0.05
+#
+# Alerts (multi-window, multi-burn-rate):
+#   fast burn  : burn rate >= 14.4x over 1h and 5m  -> page  (severity: critical)
+#   slow burn  : burn rate >= 6x   over 6h and 30m  -> ticket (severity: warning)
+
+groups:
+  - name: safepay-slo
+    rules:
+      # ---------------------------------------------------------------- availability SLI ratios
+      - record: slu:slo_availability:ratio_5m
+        expr: |
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4..",status!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4.."}[5m]))
+      - record: slu:slo_availability:ratio_30m
+        expr: |
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4..",status!~"5.."}[30m]))
+          /
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4.."}[30m]))
+      - record: slu:slo_availability:ratio_1h
+        expr: |
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4..",status!~"5.."}[1h]))
+          /
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4.."}[1h]))
+      - record: slu:slo_availability:ratio_6h
+        expr: |
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4..",status!~"5.."}[6h]))
+          /
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4.."}[6h]))
+      - record: slu:slo_availability:ratio_28d
+        expr: |
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4..",status!~"5.."}[28d]))
+          /
+          sum(rate(http_requests_total{route="/checkout",method="POST",status!~"4.."}[28d]))
+
+      # ---------------------------------------------------------------- latency SLI ratios
+      - record: slu:slo_latency:ratio_5m
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{route="/checkout",le="0.5"}[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count{route="/checkout"}[5m]))
+      - record: slu:slo_latency:ratio_30m
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{route="/checkout",le="0.5"}[30m]))
+          /
+          sum(rate(http_request_duration_seconds_count{route="/checkout"}[30m]))
+      - record: slu:slo_latency:ratio_1h
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{route="/checkout",le="0.5"}[1h]))
+          /
+          sum(rate(http_request_duration_seconds_count{route="/checkout"}[1h]))
+      - record: slu:slo_latency:ratio_6h
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{route="/checkout",le="0.5"}[6h]))
+          /
+          sum(rate(http_request_duration_seconds_count{route="/checkout"}[6h]))
+      - record: slu:slo_latency:ratio_28d
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{route="/checkout",le="0.5"}[28d]))
+          /
+          sum(rate(http_request_duration_seconds_count{route="/checkout"}[28d]))
+
+      # ---------------------------------------------------------------- availability burn rates
+      - record: slu:slo_availability:burn_rate_5m
+        expr: (1 - slu:slo_availability:ratio_5m) / 0.005
+      - record: slu:slo_availability:burn_rate_30m
+        expr: (1 - slu:slo_availability:ratio_30m) / 0.005
+      - record: slu:slo_availability:burn_rate_1h
+        expr: (1 - slu:slo_availability:ratio_1h) / 0.005
+      - record: slu:slo_availability:burn_rate_6h
+        expr: (1 - slu:slo_availability:ratio_6h) / 0.005
+      - record: slu:slo_availability:burn_rate_28d
+        expr: (1 - slu:slo_availability:ratio_28d) / 0.005
+
+      # ---------------------------------------------------------------- latency burn rates
+      - record: slu:slo_latency:burn_rate_5m
+        expr: (1 - slu:slo_latency:ratio_5m) / 0.05
+      - record: slu:slo_latency:burn_rate_30m
+        expr: (1 - slu:slo_latency:ratio_30m) / 0.05
+      - record: slu:slo_latency:burn_rate_1h
+        expr: (1 - slu:slo_latency:ratio_1h) / 0.05
+      - record: slu:slo_latency:burn_rate_6h
+        expr: (1 - slu:slo_latency:ratio_6h) / 0.05
+      - record: slu:slo_latency:burn_rate_28d
+        expr: (1 - slu:slo_latency:ratio_28d) / 0.05
+
+      # ---------------------------------------------------------------- burn-rate alerts: availability
+      - alert: SloAvailabilityBurnRateFastPage1h
+        expr: slu:slo_availability:burn_rate_1h > 14.4
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+          burn: fast
+        annotations:
+          runbook_url: "runbooks/slo-availability-fast-burn-page.md"
+          summary: "Availability SLO fast burn on POST /checkout (1h window)"
+          description: "Availability burn rate is {{ $value }}x over the last 1h (>= 14.4x). Error budget is being consumed rapidly; page on-call."
+
+      - alert: SloAvailabilityBurnRateFastPage5m
+        expr: slu:slo_availability:burn_rate_5m > 14.4
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+          burn: fast
+        annotations:
+          runbook_url: "runbooks/slo-availability-fast-burn-page.md"
+          summary: "Availability SLO fast burn on POST /checkout (5m window)"
+          description: "Availability burn rate is {{ $value }}x over the last 5m (>= 14.4x). Page on-call."
+
+      - alert: SloAvailabilityBurnRateSlowTicket6h
+        expr: slu:slo_availability:burn_rate_6h > 6
+        for: 30m
+        labels:
+          severity: warning
+          slo: availability
+          burn: slow
+        annotations:
+          runbook_url: "runbooks/slo-availability-slow-burn-ticket.md"
+          summary: "Availability SLO slow burn on POST /checkout (6h window)"
+          description: "Availability burn rate is {{ $value }}x over the last 6h (>= 6x). Create a ticket."
+
+      - alert: SloAvailabilityBurnRateSlowTicket30m
+        expr: slu:slo_availability:burn_rate_30m > 6
+        for: 30m
+        labels:
+          severity: warning
+          slo: availability
+          burn: slow
+        annotations:
+          runbook_url: "runbooks/slo-availability-slow-burn-ticket.md"
+          summary: "Availability SLO slow burn on POST /checkout (30m window)"
+          description: "Availability burn rate is {{ $value }}x over the last 30m (>= 6x). Create a ticket."
+
+      # ---------------------------------------------------------------- burn-rate alerts: latency
+      - alert: SloLatencyBurnRateFastPage1h
+        expr: slu:slo_latency:burn_rate_1h > 14.4
+        for: 5m
+        labels:
+          severity: critical
+          slo: latency
+          burn: fast
+        annotations:
+          runbook_url: "runbooks/slo-latency-fast-burn-page.md"
+          summary: "Latency SLO fast burn on POST /checkout (1h window)"
+          description: "Latency burn rate is {{ $value }}x over the last 1h (>= 14.4x). Page on-call."
+
+      - alert: SloLatencyBurnRateFastPage5m
+        expr: slu:slo_latency:burn_rate_5m > 14.4
+        for: 5m
+        labels:
+          severity: critical
+          slo: latency
+          burn: fast
+        annotations:
+          runbook_url: "runbooks/slo-latency-fast-burn-page.md"
+          summary: "Latency SLO fast burn on POST /checkout (5m window)"
+          description: "Latency burn rate is {{ $value }}x over the last 5m (>= 14.4x). Page on-call."
+
+      - alert: SloLatencyBurnRateSlowTicket6h
+        expr: slu:slo_latency:burn_rate_6h > 6
+        for: 30m
+        labels:
+          severity: warning
+          slo: latency
+          burn: slow
+        annotations:
+          runbook_url: "runbooks/slo-latency-slow-burn-ticket.md"
+          summary: "Latency SLO slow burn on POST /checkout (6h window)"
+          description: "Latency burn rate is {{ $value }}x over the last 6h (>= 6x). Create a ticket."
+
+      - alert: SloLatencyBurnRateSlowTicket30m
+        expr: slu:slo_latency:burn_rate_30m > 6
+        for: 30m
+        labels:
+          severity: warning
+          slo: latency
+          burn: slow
+        annotations:
+          runbook_url: "runbooks/slo-latency-slow-burn-ticket.md"
+          summary: "Latency SLO slow burn on POST /checkout (30m window)"
+          description: "Latency burn rate is {{ $value }}x over the last 30m (>= 6x). Create a ticket."
