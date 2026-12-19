@@ -22,6 +22,7 @@ spec:
 # 2. Allow gateway <- anywhere on 8000 (public entry point via NodePort 30080).
 #    `from: []` allows all sources, which includes the `monitoring` namespace
 #    so Prometheus can scrape the gateway.
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -42,6 +43,7 @@ spec:
       port: 8000
 
 # 3. Allow ledger <- gateway only on 8001, plus Prometheus (monitoring ns) for scraping.
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -69,6 +71,7 @@ spec:
 
 # 4. Allow worker <- Prometheus namespace only on 8002 (scrape traffic).
 #    Requires the Prometheus namespace to carry the label `kubernetes.io/metadata.name: monitoring`.
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -92,6 +95,7 @@ spec:
       port: 8002
 
 # 5. Allow redis <- ledger and worker only on 6379.
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
