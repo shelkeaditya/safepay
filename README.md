@@ -4,17 +4,54 @@ Synthetic checkout/payment system for practicing SRE: idempotency, timeouts, ret
 No real money. All failures are controllable flags.
 
 ```
-client ──► checkout-gateway :8000 ──► ledger-service :8001 ──► Redis ◄── worker-queue :8002
-           (timeouts, retries,         (idempotency, faults,     (idempotency records, ledger entries,
-            X-Request-ID)               atomic commit + outbox)   task queue)
+client ──► checkout-gateway :8000 ──► ledger-service :8001 ──► Redis :6379 ◄── worker-queue :8002
+           (timeouts, retries,        (idempotency, faults,     (idempotency records, ledger entries,
+            X-Request-ID)             atomic commit + outbox)   task queue)
+                              └─ Prometheus :9090 ──► Grafana :3000
 ```
 
-## Run (Phase 1)
+Six containers run under Docker Compose: `checkout-gateway`, `ledger-service`, `worker-queue`, `redis`, `prometheus`, `grafana`.
+
+| Service | Port | Role |
+|---|---|---|
+| checkout-gateway | 8000 | Public checkout API; stateless, owns timeouts/retries/correlation IDs |
+| ledger-service | 8001 | Payment processor with Redis-backed idempotency + fault injection |
+| worker-queue | 8002 | Settlement/notification task consumer (transactional outbox) |
+| redis | 6379 | Idempotency locks + results + ledger entries |
+| prometheus | 9090 | Metrics scraping |
+| grafana | 3000 | Dashboards (SafePay SRE Lab Overview) |
+
+## Requirements
+
+- Docker + Docker Compose
+- Python 3 — only for the client-side scripts; the services themselves run in containers
+- `pip install httpx` — needed by `smoke.py`, `fault_matrix.py`, `loadgen.py`, `reconcile.py`, `release_gate.py`
+
+## Quick start
+
 ```bash
-docker compose up --build            # needs Docker; add e.g. SIMULATE_DELAY_MS=2000 to inject faults at boot
-pip install httpx && python scripts/smoke.py
+# Bring the stack up reproducibly on WSL2 (run from bash, or via `wsl -u root`)
+./scripts/start-stack.sh
+
+# All containers should be healthy, then run the smoke test
+python3 scripts/smoke.py
 ```
-Gateway `:8000` · Ledger `:8001` · Worker `:8002` · every service has `/healthz` and `/metrics`.
+
+```bash
+# Teardown
+./scripts/stop-stack.sh
+```
+
+Or with plain Docker Compose:
+
+```bash
+docker compose up -d --build
+docker compose ps          # expect 6 healthy containers
+```
+
+## Run
+
+See Quick start above to bring the stack up, then run the scripts under `scripts/`. Every service exposes `/healthz` and `/metrics`.
 
 ## API contract
 
@@ -104,7 +141,8 @@ docker compose -f docker-compose.yml -f docker-compose.obs.yml up -d --build
 
 # Prometheus targets should be UP for:
 #   checkout-gateway:8000, ledger-service:8001, worker-queue:8002
-# Grafana dashboard UID: bg7n21jpn5n9ce (Safepay SRE Lab Overview)
+# Grafana: http://localhost:3000 — dashboard "SafePay SRE Lab Overview"
+#   (provisioned from observability/grafana/dashboards/safepay-overview.json)
 
 # Alert rules in observability/alerts.yml:
 #   - High5xxErrorRate: >10% 5xx over 1m
@@ -125,4 +163,49 @@ python3 scripts/release_gate.py       # exit 0 (healthy) or 1 (SLO/burn breach)
 # Fault matrix drills
 python3 scripts/fault_matrix.py       # 7 checks: idempotency, concurrency, delays, faults
 ```
- 
+
+## Scripts
+
+| Script | Purpose |
+|---|---|
+| `scripts/smoke.py` | Phase 1 smoke: happy path, key reuse (422), missing key (400), concurrent duplicates → 1 entry, timeout/retry → 1 entry, lost-ack replay → 1 entry (6 checks) |
+| `scripts/fault_matrix.py` | Repeatable idempotency + fault-injection + telemetry checks (7 checks): concurrent dedupe, fingerprint binding, delay metering, before-commit failure, after-commit lost ack, fault reset, histogram observations |
+| `scripts/loadgen.py` | Steady load to `POST /checkout` with `--rps`, `--duration`, `--repeat-ratio` |
+| `scripts/reconcile.py` | Ledger/Redis reconciliation: detects and expires orphaned in-progress idempotency locks |
+| `scripts/release_gate.py` | SLO/burn check over a 5-minute lookback: 5xx rate, p95 latency, injected errors |
+| `scripts/start-stack.sh` | Reproducible stack bring-up on WSL2 (iptables-legacy, bridge-nf workaround, iptables rules, health wait) |
+| `scripts/stop-stack.sh` | Clean `docker compose down --remove-orphans` |
+
+Run any script with `python3 scripts/<name>.py` after `pip install httpx`.
+
+## Fault drills
+
+Faults live on the ledger and can be flipped at runtime:
+
+```bash
+# Slow the ledger so the gateway times out
+curl -s -X POST http://localhost:8001/admin/faults \
+  -H 'Content-Type: application/json' -d '{"delay_ms":1500,"error_rate":0}'
+
+# Inject failures before commit (claim released, safe to retry)
+curl -s -X POST http://localhost:8001/admin/faults \
+  -H 'Content-Type: application/json' -d '{"error_rate":1.0,"error_mode":"before_commit"}'
+
+# Inject failures after commit (ack lost; retry replays cached result, no double charge)
+curl -s -X POST http://localhost:8001/admin/faults \
+  -H 'Content-Type: application/json' -d '{"error_rate":1.0,"error_mode":"after_commit"}'
+
+# Reset to healthy
+curl -s -X POST http://localhost:8001/admin/faults \
+  -H 'Content-Type: application/json' -d '{"delay_ms":0,"error_rate":0,"error_mode":"before_commit"}'
+```
+
+Then re-run `scripts/smoke.py` or `scripts/fault_matrix.py` to verify idempotency holds under each fault.
+
+## Makefile
+
+Targets: `make up` (start stack + observability), `make down`, `make demo` (start + loadgen), `make smoke`, `make fault_matrix`, `make reconcile`, `make gate` (release gate), `make fault-on` / `make fault-off`, `make drill-lost-ack`, `make help`.
+
+## Incidents
+
+See `incidents/001-wsl2-bridge-redis-timeout.md` for the WSL2 bridged-traffic / Redis timeout post-mortem that motivated the iptables rules in `scripts/start-stack.sh`.
