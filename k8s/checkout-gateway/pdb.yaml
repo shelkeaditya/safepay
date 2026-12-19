@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: checkout-gateway
+  namespace: safepay
+  labels:
+    app: checkout-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: checkout-gateway

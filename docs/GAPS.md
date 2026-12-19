@@ -1,0 +1,16 @@
+# Known gaps (GAPS register)
+
+This register tracks known limitations and open work in the safepay payment reliability lab.
+It is a working document for drills, incident reviews, and future phases; every entry below is
+currently **Open**.
+
+| ID | Title | Evidence | Impact | Proposed fix | Status |
+|----|-------|----------|--------|--------------|--------|
+| G1 | Gateway retries 409 `request_in_progress` too early | README "Phase 1 findings": smoke test with 30 concurrent duplicates and a 400 ms ledger delay — 27/30 callers received `409` because the gateway retries after ~50–100 ms, before the original request finishes | Callers get `409` even though side effects are safe; availability suffers under retries | Honor `Retry-After` on `409` responses (ledger returns `Retry-After: 1`) instead of fixed short backoff | Open |
+| G2 | Worker crash leaves tasks stuck in `queue:processing` | Worker uses `BLMOVE queue:tasks → queue:processing` and `LREM` on success; no recovery sweep exists for crashed workers | Tasks remain in `queue:processing` indefinitely after a worker crash; they are never retried | Add a startup/periodic recovery sweep that requeues stale `queue:processing` entries (e.g. older than `TASK_DURATION_MS` + margin) | Open |
+| G3 | `/admin/*` endpoints on the ledger are unauthenticated | README documents runtime control via `POST /admin/faults` and `GET /admin/entries` with no authentication mechanism | Anyone who can reach the ledger port can inject faults and read ledger entries | Add authentication/authorization to `/admin/*` or document it as lab-only and never expose outside the cluster | Open |
+| G4 | Retry amplification | README "Phase 1 findings": 61 retries for ~40 requests already observed | Retry storms increase load on the ledger and worsen latency under failure | Introduce a retry budget/rate limit and quantify with `RETRY_BACKOFF=none` vs `jitter` | Open |
+| G5 | Alerts are fixed thresholds, not SLO burn-rate alerts | `observability/alerts.yml` defines fixed-threshold rules (e.g. `>10% 5xx over 1m`, `p95 latency > 1s over 2m`); no SLO document exists | Alerts fire on noise or miss slow-burning budget erosion; no defined reliability targets | Author an SLO document and convert alerts to SLO burn-rate rules (fast/slow burn) | Open |
+| G6 | Not deployed on Kubernetes | Stack runs only under Docker Compose (`docker-compose.yml` + `docker-compose.obs.yml`) | No orchestration, self-healing, or rollout story for the lab | Evaluate Kubernetes deployment manifests as a follow-on phase | Open |
+| G7 | No CI pipeline | No CI configuration present for lint, tests, or image scan | Changes can introduce regressions undetected; images are not scanned | Add CI pipeline: lint, unit/functional tests, and container image scan on push/PR | Open |
+| G8 | Only one incident record, and it is an environment issue | `incidents/001-wsl2-bridge-redis-timeout.md` covers a WSL2 bridged-traffic / Redis timeout, not a service incident | No service-incident post-mortem template or history for drills to reference | Add an incident template and record service incidents as they occur | Open |

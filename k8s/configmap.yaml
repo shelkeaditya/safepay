@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: safepay-config
+  namespace: safepay
+  labels:
+    app: safepay
+data:
+  # Ledger-service tunables (defaults mirror docker-compose.yml)
+  SIMULATE_DELAY_MS: "0"
+  SIMULATE_ERROR_RATE: "0"
+  SIMULATE_ERROR_MODE: "before_commit"
+  IDEMPOTENCY_LOCK_TTL_S: "30"
+  QUEUE_MAX_DEPTH: "1000"
+  # Worker-queue tunables
+  WORKER_CONCURRENCY: "4"
+  TASK_DURATION_MS: "200"
+  # Checkout-gateway tunables
+  UPSTREAM_TIMEOUT_MS: "800"
+  CHECKOUT_DEADLINE_MS: "2500"
+  MAX_RETRIES: "2"
+  RETRY_BACKOFF: "jitter"

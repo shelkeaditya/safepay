@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-gateway
+  namespace: safepay
+  labels:
+    app: checkout-gateway
+spec:
+  type: NodePort
+  ports:
+  - port: 8000
+    targetPort: 8000
+    nodePort: 30080
+    name: http
+  selector:
+    app: checkout-gateway

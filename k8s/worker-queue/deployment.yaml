@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-queue
+  namespace: safepay
+  labels:
+    app: worker-queue
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker-queue
+  template:
+    metadata:
+      labels:
+        app: worker-queue
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8002"
+        prometheus.io/path: /metrics
+    spec:
+      # Preferred (not required) anti-affinity so the replica lands on a node
+      # separate from gateway/ledger where possible across the two k3s nodes.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app: worker-queue
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: worker-queue
+        image: safepay/worker-queue:dev
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8002
+          name: http
+        env:
+        - name: REDIS_URL
+          value: redis://redis:6379/0
+        envFrom:
+        - configMapRef:
+            name: safepay-config
+        resources:
+          requests:
+            cpu: 125m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8002
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8002
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          failureThreshold: 3

@@ -1,0 +1,113 @@
+# Network policies for the safepay namespace.
+#
+# Default: deny all ingress. Each workload then opts into the specific ingress
+# it requires. The ledger /admin endpoints are intentionally NOT exposed
+# outside the cluster - checkout-gateway is the only NodePort service (30080);
+# ledger-service, worker-queue and redis are ClusterIP/headless only, and the
+# policies below restrict cross-pod traffic accordingly.
+
+# 1. Default deny ingress for every pod in the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: safepay
+  labels:
+    app: safepay
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+
+# 2. Allow gateway <- anywhere on 8000 (public entry point via NodePort 30080).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-ingress
+  namespace: safepay
+  labels:
+    app: safepay
+spec:
+  podSelector:
+    matchLabels:
+      app: checkout-gateway
+  policyTypes:
+  - Ingress
+  ingress:
+  - from: []
+    ports:
+    - protocol: TCP
+      port: 8000
+
+# 3. Allow ledger <- gateway only on 8001.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ledger-ingress
+  namespace: safepay
+  labels:
+    app: safepay
+spec:
+  podSelector:
+    matchLabels:
+      app: ledger-service
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: checkout-gateway
+    ports:
+    - protocol: TCP
+      port: 8001
+
+# 4. Allow worker <- Prometheus namespace only on 8002 (scrape traffic).
+#    Requires the Prometheus namespace to carry the label `name: prometheus`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-worker-ingress
+  namespace: safepay
+  labels:
+    app: safepay
+spec:
+  podSelector:
+    matchLabels:
+      app: worker-queue
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: prometheus
+    ports:
+    - protocol: TCP
+      port: 8002
+
+# 5. Allow redis <- ledger and worker only on 6379.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-redis-ingress
+  namespace: safepay
+  labels:
+    app: safepay
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: ledger-service
+    - podSelector:
+        matchLabels:
+          app: worker-queue
+    ports:
+    - protocol: TCP
+      port: 6379

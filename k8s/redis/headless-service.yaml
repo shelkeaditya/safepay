@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: safepay
+  labels:
+    app: redis
+spec:
+  # Headless service for direct pod DNS (e.g. redis-0.redis.safepay.svc.cluster.local).
+  clusterIP: None
+  ports:
+  - port: 6379
+    targetPort: 6379
+    name: redis
+  selector:
+    app: redis

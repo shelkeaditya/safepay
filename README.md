@@ -125,6 +125,9 @@ Duplicate deliveries are skipped via `task_done:<task_id>`.
 - Worker: `worker_queue_depth`, `worker_processing_depth`, `worker_tasks_in_flight`, `worker_tasks_total{type,result}`, `worker_task_age_seconds`.
 
 ## Phase 1 findings / known gaps (seeds for later drills)
+
+See [`docs/GAPS.md`](docs/GAPS.md) for the full gaps register.
+
 - **Smoke test, 30 concurrent duplicates, 400ms ledger delay:** exactly 1 ledger entry, but 27/30 callers got `409` because the gateway
   retries `409` after ~50–100ms and gives up before the original finishes. Side effects are safe; availability is not. Candidate fix: honor `Retry-After`
   on 409. Good material for incident #1.
