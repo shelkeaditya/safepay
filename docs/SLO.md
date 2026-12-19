@@ -93,3 +93,24 @@ rates over 5m, 30m, 1h, 6h and 28d windows) and multi-window multi-burn-rate ale
 - **Slow burn (ticket):** burn rate ≥ 6× over the 6h and 30m windows, `severity: warning`
 
 Runbooks live in `runbooks/`.
+
+## Prometheus retention
+
+Prometheus retention is set to **30 days** (`--storage.tsdb.retention.time=30d` in
+`docker-compose.obs.yml`). This must be **at least the SLO window** (28 days) so that
+the full 28-day SLI evaluation window is available in Prometheus for burn-rate
+calculation. If retention is ever reduced below 28 days, SLO burn-rate alerts and
+recording rules will operate on incomplete data.
+
+## Note on /admin/faults
+
+The `POST /admin/faults` endpoint on ledger-service sets **in-memory fault-injection
+flags on a single pod only**. In a multi-replica deployment, updating one pod does not
+affect the others. To target a specific pod directly (e.g. for a chaos drill on one
+replica), use `kubectl port-forward`:
+
+```bash
+kubectl -n safepay port-forward pod/ledger-service-<hash> 8001:8001
+curl -s -X POST http://localhost:8001/admin/faults \
+  -H 'Content-Type: application/json' -d '{"delay_ms":1500,"error_rate":0.3}'
+```

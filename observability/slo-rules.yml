@@ -11,6 +11,13 @@
 # Alerts (multi-window, multi-burn-rate):
 #   fast burn  : burn rate >= 14.4x over 1h and 5m  -> page  (severity: critical)
 #   slow burn  : burn rate >= 6x   over 6h and 30m  -> ticket (severity: warning)
+#
+# Note: every SLI expression filters on route="/checkout" so that only gateway
+# checkout traffic is measured (not /healthz, /metrics, or ledger/worker routes),
+# and wraps each rate() in sum() so the ratio is aggregated across all gateway
+# pods/replicas rather than computed per-pod. Without sum(), a 2-replica gateway
+# would produce two separate time series and the alert expression would not match
+# a single scalar threshold.
 
 groups:
   - name: safepay-slo
