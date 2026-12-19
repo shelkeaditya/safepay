@@ -25,6 +25,15 @@ LAT = Histogram("http_request_duration_seconds", "HTTP latency", ["route"],
                 buckets=(.005, .01, .025, .05, .1, .2, .3, .5, .75, 1, 2, 5))
 CHARGES = Counter("ledger_charge_outcomes_total", "Charge outcomes", ["outcome"])
 
+# Lua script: only delete the lock if we still own it (token matches)
+_LUA_RELEASE_LOCK = """
+if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+else
+    return 0
+end
+"""
+
 
 class MetricsRoute(APIRoute):  # route-level (not BaseHTTPMiddleware) so client disconnects can't cancel work
     def get_route_handler(self):
@@ -97,6 +106,7 @@ async def charge(body: ChargeRequest, request: Request):
             raise RuntimeError("injected_failure")
         if QUEUE_MAX and await r.llen("queue:tasks") >= QUEUE_MAX:
             CHARGES.labels("shed").inc()
+            await r.eval(_LUA_RELEASE_LOCK, 1, key, token)
             return reply(503, {"error": "queue_full"}, **{"Retry-After": "2"})
 
         # 3) Commit atomically: ledger entry + follow-up tasks (outbox) + COMPLETED record, all or nothing.
@@ -120,16 +130,7 @@ async def charge(body: ChargeRequest, request: Request):
     except WatchError:
         CHARGES.labels("lost_lock").inc()
         return reply(409, {"error": "request_in_progress"}, **{"Retry-After": "1"})
-    # Lua script: only delete the lock if we still own it (token matches)
-_LUA_RELEASE_LOCK = """
-if redis.call("get", KEYS[1]) == ARGV[1] then
-    return redis.call("del", KEYS[1])
-else
-    return 0
-end
-"""
-
-except RuntimeError:
+    except RuntimeError:
         CHARGES.labels("injected_error").inc()
         await r.eval(_LUA_RELEASE_LOCK, 1, key, token)
         log("injected_error", request_id=rid, mode="before_commit")
