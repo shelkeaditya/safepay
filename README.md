@@ -1,4 +1,4 @@
-﻿# safepay
+﻿# SafePay
 
 safepay: a payment reliability lab for practising SRE (idempotency, retries, load shedding, SLOs, failure drills). Synthetic, no real money.
 
